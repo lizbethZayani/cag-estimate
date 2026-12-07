@@ -253,6 +253,17 @@ async def test_validate_overwrites_drifted_hours_and_flags_review() -> None:
     assert "Cart" in update["errors"][0]
 
 
+async def test_validate_recomputes_a_wrong_total_without_flagging_review() -> None:
+    state = _state()
+    state["estimate"] = {**state["estimate"], "total_hours": 999.0}
+
+    update = await _nodes().validate_and_consolidate(state)
+
+    assert update["estimate"]["total_hours"] == 218.5
+    assert update["status"] == "validated"
+    assert update["errors"] == []
+
+
 async def test_validate_flags_unbudgeted_components() -> None:
     state = _state()
     state["components"].append({"name": "Reports", "category": "analytics"})

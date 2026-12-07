@@ -83,16 +83,8 @@ def test_graph_estimate_rejects_empty_lines() -> None:
         GraphEstimate(**_estimate(lines=[], total_hours=0.0))
 
 
-def test_graph_estimate_rejects_total_mismatch_without_echoing_values() -> None:
-    with pytest.raises(ValidationError) as exc_info:
-        GraphEstimate(**_estimate(total_hours=99.0))
-
-    assert "total_hours must equal" in str(exc_info.value)
-    assert "99.0" not in exc_info.value.errors()[0]["msg"]
-
-
-def test_graph_estimate_accepts_total_within_tolerance() -> None:
-    assert GraphEstimate(**_estimate(total_hours=15.55)).total_hours == 15.55
+def test_graph_estimate_accepts_a_wrong_total_because_the_graph_recomputes_it() -> None:
+    assert GraphEstimate(**_estimate(total_hours=99.0)).total_hours == 99.0
 
 
 def test_graph_estimate_rejects_negative_hours() -> None:

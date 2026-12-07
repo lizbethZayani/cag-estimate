@@ -8,8 +8,6 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-TOTAL_TOLERANCE = 0.1
-
 NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]
 
 
@@ -67,7 +65,10 @@ class GraphEstimateLine(BaseModel):
 
 
 class GraphEstimate(BaseModel):
-    """The graph's estimate: lines, their total, confidence and assumptions."""
+    """The graph's estimate: lines, their total, confidence and assumptions.
+
+    The model's ``total_hours`` is not trusted: ``validate_and_consolidate`` recomputes it.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -75,13 +76,3 @@ class GraphEstimate(BaseModel):
     total_hours: float
     confidence: Literal["high", "medium", "low"]
     assumptions: list[str]
-
-    @model_validator(mode="after")
-    def check_total(self) -> "GraphEstimate":
-        expected = round(sum(line.estimated_hours for line in self.lines), 1)
-        if abs(self.total_hours - expected) > TOTAL_TOLERANCE:
-            raise ValueError(
-                "total_hours must equal the sum of the lines' estimated_hours "
-                "(rounded to one decimal)."
-            )
-        return self
