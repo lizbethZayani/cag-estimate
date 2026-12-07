@@ -1,0 +1,51 @@
+estimation_id: 7f24de8c96b449bb921b4f291c8da460
+status: validated
+
+REQUIREMENTS
+- Develop a new logistics platform called RUTA that unifies existing systems currently spread across four locations.
+- Create a business backend for managing orders, assigning routes, tracking shipments, and calculating rates, which must expose an API for other components.
+- Integrate the platform with SAP ERP to synchronize invoicing, clients, and item master data, including mapping IDocs, middleware setup, and managing retries.
+- Develop a mobile app for delivery drivers for both Android and iOS that shows their daily route, allows confirmation of deliveries with signature and photo, and functions offline with synchronization upon reconnection.
+- Create an analytics dashboard that includes KPIs for on-time deliveries, costs by route, and incidents, allowing management to see trends and filter by area and client, with alerts for abnormal situations.
+
+COMPONENTS
+- Logistics platform [infrastructure]
+- Business backend [backend]
+- SAP ERP integration [integration]
+- Mobile app for delivery drivers [mobile]
+- Analytics dashboard [analytics]
+
+BUDGET MATCHES (25 matches total)
+- Logistics platform: 180h (ref BUD-2024-002, distance 0.640211)
+- Logistics platform: 100h (ref BUD-2024-004, distance 0.632133)
+- Logistics platform: 200h (ref BUD-2024-002, distance 0.655965)
+- Logistics platform: 200h (ref BUD-2024-015, distance 0.59577)
+- Logistics platform: 200h (ref BUD-2024-015, distance 0.595954)
+- Business backend: 120h (ref BUD-2024-001, distance 0.615429)
+- Business backend: 60h (ref BUD-2024-003, distance 0.563822)
+- Business backend: 140h (ref BUD-2024-008, distance 0.583517)
+- Business backend: 140h (ref BUD-2024-005, distance 0.584706)
+- Business backend: 120h (ref BUD-2024-003, distance 0.586956)
+- SAP ERP integration: 130h (ref BUD-2024-013, distance 0.627769)
+- SAP ERP integration: 190h (ref BUD-2024-009, distance 0.650642)
+- SAP ERP integration: 80h (ref BUD-2024-002, distance 0.65917)
+- SAP ERP integration: 140h (ref BUD-2024-005, distance 0.723083)
+- SAP ERP integration: 60h (ref BUD-2024-009, distance 0.710406)
+- Mobile app for delivery drivers: 180h (ref BUD-2024-007, distance 0.473439)
+- Mobile app for delivery drivers: 120h (ref BUD-2024-007, distance 0.481488)
+- Mobile app for delivery drivers: 120h (ref BUD-2024-007, distance 0.498255)
+- Mobile app for delivery drivers: 60h (ref BUD-2024-001, distance 0.605158)
+- Mobile app for delivery drivers: 140h (ref BUD-2024-001, distance 0.661153)
+- Analytics dashboard: 150h (ref BUD-2024-010, distance 0.531572)
+- Analytics dashboard: 60h (ref BUD-2024-003, distance 0.582214)
+- Analytics dashboard: 130h (ref BUD-2024-013, distance 0.586539)
+- Analytics dashboard: 150h (ref BUD-2024-010, distance 0.637465)
+- Analytics dashboard: 50h (ref BUD-2024-014, distance 0.655523)
+
+ESTIMATE
+- Logistics platform [infrastructure]: 230h (BUD-2024-002, BUD-2024-004, BUD-2024-015) - Supported by multiple references with low distances.
+- Business backend [backend]: 138h (BUD-2024-001, BUD-2024-003, BUD-2024-005) - Supported by various references with close distances.
+- SAP ERP integration [integration]: 149.5h (BUD-2024-009, BUD-2024-013, BUD-2024-002) - Supported by diverse references with reasonable distances.
+- Mobile app for delivery drivers [mobile]: 138h (BUD-2024-007, BUD-2024-001) - Supported by appropriate references with manageable distances.
+- Analytics dashboard [analytics]: 149.5h (BUD-2024-010, BUD-2024-003) - Supported by multiple references with acceptable distances.
+TOTAL: 805h (confidence high)

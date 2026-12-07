@@ -78,6 +78,11 @@ class Settings(BaseSettings):
     # Maximum model turns before the agent run is aborted.
     agent_max_iterations: int = 10
     agent_max_output_tokens: int = 16000
+    # LangGraph estimation flow: OpenAI model for the node calls and their output budget.
+    graph_model: str = "gpt-4o-mini"
+    graph_max_output_tokens: int = 4000
+    # Logfire write token; None disables the export (spans become no-ops).
+    logfire_token: str | None = None
     app_env: str = "development"
     log_level: str = "DEBUG"
 
