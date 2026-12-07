@@ -1,0 +1,17 @@
+Components:
+{% for component in components %}
+- {{ component.name }} ({{ component.category }})
+{% endfor %}
+
+Reference matches (hours of past projects; lower distance is closer):
+{% for match in matches %}
+- {{ match.component }}: {{ match.reference_budget_id }}, {{ match.hours }}h, distance {{ match.distance }}
+{% else %}
+- none
+{% endfor %}
+
+Deterministic calculation (median of the references plus 15%):
+{% for line in reference %}
+- {{ line.name }}: {{ line.estimated_hours }}h from {{ line.reference_count }} references{% if line.unbudgeted %} (unbudgeted){% endif %}
+
+{% endfor %}

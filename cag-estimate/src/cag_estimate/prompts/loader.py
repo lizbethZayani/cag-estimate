@@ -12,6 +12,7 @@ from typing import Any, Literal, get_args
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateNotFound
 
 from cag_estimate.context.examples import ESTIMATION_EXAMPLES
+from cag_estimate.graph.schemas import ClassifiedComponent
 from cag_estimate.schemas.acb import CriticFeedback
 from cag_estimate.schemas.estimation import (
     COMPLEXITY_HOURS,
@@ -25,6 +26,8 @@ from cag_estimate.schemas.session import ProjectMetadata
 
 RAG_ESTIMATION_PROMPT_VERSION = "v1"
 AGENT_PROMPT_VERSION = "v1"
+GRAPH_PROMPT_VERSION = "v1"
+_GRAPH_CATEGORIES = get_args(ClassifiedComponent.model_fields["category"].annotation)
 
 OutputFormat = Literal["json", "markdown"]
 _OUTPUT_FORMATS = get_args(OutputFormat)
@@ -142,6 +145,60 @@ def render_agent_prompt(version: str = AGENT_PROMPT_VERSION) -> str:
         ValueError: If the version is unknown.
     """
     return _render("agent_estimation", "system", version, {})
+
+
+def render_graph_extract_prompt(
+    transcript: str, version: str = GRAPH_PROMPT_VERSION
+) -> tuple[str, str]:
+    """Render the ``(system, user)`` prompts that extract requirements from a transcript.
+
+    Raises:
+        ValueError: If the version is unknown.
+    """
+    context = {"transcript": transcript}
+    return (
+        _render("graph_estimation", "extract_requirements_system", version, context),
+        _render("graph_estimation", "extract_requirements_user", version, context),
+    )
+
+
+def render_graph_classify_prompt(
+    requirements: list[str], version: str = GRAPH_PROMPT_VERSION
+) -> tuple[str, str]:
+    """Render the ``(system, user)`` prompts that group requirements into components.
+
+    Raises:
+        ValueError: If the version is unknown.
+    """
+    context = {"requirements": requirements, "categories": _GRAPH_CATEGORIES}
+    return (
+        _render("graph_estimation", "classify_components_system", version, context),
+        _render("graph_estimation", "classify_components_user", version, context),
+    )
+
+
+def render_graph_estimate_prompt(
+    components: list[Any],
+    matches: list[Any],
+    reference: list[Any],
+    version: str = GRAPH_PROMPT_VERSION,
+) -> tuple[str, str]:
+    """Render the ``(system, user)`` prompts of the final estimate.
+
+    Args:
+        components: The classified components (``name``, ``category``).
+        matches: The reference budget matches per component.
+        reference: The deterministic per-component hours (``calculate_estimate`` lines).
+        version: Prompt template version directory, e.g. ``"v1"``.
+
+    Raises:
+        ValueError: If the version is unknown.
+    """
+    context = {"components": components, "matches": matches, "reference": reference}
+    return (
+        _render("graph_estimation", "generate_estimate_system", version, context),
+        _render("graph_estimation", "generate_estimate_user", version, context),
+    )
 
 
 def render_system_prompt(
