@@ -27,6 +27,7 @@ from cag_estimate.schemas.session import ProjectMetadata
 RAG_ESTIMATION_PROMPT_VERSION = "v1"
 AGENT_PROMPT_VERSION = "v1"
 GRAPH_PROMPT_VERSION = "v1"
+MULTIAGENT_PROMPT_VERSION = "v1"
 _GRAPH_CATEGORIES = get_args(ClassifiedComponent.model_fields["category"].annotation)
 
 OutputFormat = Literal["json", "markdown"]
@@ -269,4 +270,23 @@ def render_critic_prompt(
     return (
         _render("critic", "system", version, context),
         _render("critic", "user", version, context),
+    )
+
+
+def render_supervisor_prompt(
+    summary: dict[str, Any], version: str = MULTIAGENT_PROMPT_VERSION
+) -> tuple[str, str]:
+    """Render the ``(system, user)`` prompts of the supervisor's routing decision.
+
+    Args:
+        summary: A compact, transcript-free view of the state (artifacts present, counts).
+        version: Prompt template version directory, e.g. ``"v1"``.
+
+    Raises:
+        ValueError: If the version is unknown.
+    """
+    context = {"summary": summary}
+    return (
+        _render("multiagent", "supervisor_system", version, context),
+        _render("multiagent", "supervisor_user", version, context),
     )

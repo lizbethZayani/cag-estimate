@@ -4,6 +4,7 @@ Each node is an async method returning only a partial state update; it never mut
 state it receives. Retrieval and LLM failures never log transcripts, queries or contents.
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import structlog
@@ -47,14 +48,7 @@ class EstimationNodes:
 
     async def search_budgets(self, state: EstimationState) -> dict[str, Any]:
         with node_span("search_budgets"):
-            matches: list[BudgetMatch] = []
-            errors: list[str] = []
-            for component in state["components"]:
-                try:
-                    matches.extend(await self._matches_for(component))
-                except Exception as exc:  # noqa: BLE001 - one failing search never stops the node
-                    log.warning("graph_search_failed", error_type=type(exc).__name__)
-                    errors.append(f"search failed for component: {component['name']}")
+            matches, errors = await search_components(state["components"], self._search.search)
             update: dict[str, Any] = {"budget_matches": matches}
             if errors:
                 update["errors"] = errors
@@ -78,34 +72,62 @@ class EstimationNodes:
             all_errors = [*state.get("errors", []), *new_errors]
             return {
                 "estimate": consolidated,
-                "status": _status(consolidated, all_errors),
+                "status": status_for(consolidated, all_errors),
                 "errors": new_errors,
             }
 
-    async def _matches_for(self, component: Component) -> list[BudgetMatch]:
+
+SearchCall = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+
+
+async def search_components(
+    components: list[Component], search: SearchCall
+) -> tuple[list[BudgetMatch], list[str]]:
+    """Search the reference budgets of every component; one failing search never stops it.
+
+    ``search`` takes the ``search_budgets`` arguments. Failures log only the error type.
+    """
+    matches: list[BudgetMatch] = []
+    errors: list[str] = []
+    for component in components:
         query = f"{component['name']} ({component['category']})"
-        observation = await self._search.search({"query": query, "filters": None})
-        return [
-            BudgetMatch(
-                component=component["name"],
-                reference_budget_id=item["budget_id"],
-                hours=item["estimated_hours"],
-                distance=item.get("distance"),
-            )
-            for item in observation["items"]
-        ]
+        try:
+            observation = await search({"query": query, "filters": None})
+        except Exception as exc:  # noqa: BLE001 - one failing search never stops the others
+            log.warning("graph_search_failed", error_type=type(exc).__name__)
+            errors.append(f"search failed for component: {component['name']}")
+            continue
+        matches.extend(_to_matches(component, observation))
+    return matches, errors
+
+
+def _to_matches(component: Component, observation: dict[str, Any]) -> list[BudgetMatch]:
+    return [
+        BudgetMatch(
+            component=component["name"],
+            reference_budget_id=item["budget_id"],
+            hours=item["estimated_hours"],
+            distance=item.get("distance"),
+        )
+        for item in observation["items"]
+    ]
 
 
 def reference_lines(
     components: list[Component], matches: list[BudgetMatch]
 ) -> list[dict[str, Any]]:
     """Deterministic per-component hours (median of the matches plus contingency)."""
+    return calculate_estimate(reference_args(components, matches))["components"]
+
+
+def reference_args(components: list[Component], matches: list[BudgetMatch]) -> dict[str, Any]:
+    """The ``calculate_estimate`` arguments: the reference hours found per component."""
     amounts = {
         component["name"]: [m["hours"] for m in matches if m["component"] == component["name"]]
         for component in components
     }
     request = [{"name": name, "reference_amounts": hours} for name, hours in amounts.items()]
-    return calculate_estimate({"components": request})["components"]
+    return {"components": request}
 
 
 def consolidate(
@@ -169,7 +191,7 @@ def _consolidated_line(
     }
 
 
-def _status(estimate: dict | None, errors: list[str]) -> str:
+def status_for(estimate: dict | None, errors: list[str]) -> str:
     lines = (estimate or {}).get("lines") or []
     total = (estimate or {}).get("total_hours") or 0
     if errors or not lines or total <= 0:
