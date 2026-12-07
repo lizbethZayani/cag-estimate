@@ -839,6 +839,46 @@ The response has `estimate`, `trace` (steps with `index`, `reasoning`, `actions[
 
 **Limits.** A run is bounded by `AGENT_MAX_ITERATIONS`; a run that does not finish returns `502` (CLI: exit `1` with the partial trace). Estimates are only as good as the retrieved history: the agent flags components with no reference as `unbudgeted`.
 
+## Session 13: LangGraph estimation
+
+Session 13 rebuilds the estimation as a **LangGraph** state graph: five nodes in a straight line, a typed shared state, persistence of every step and one trace span per node. It is **additive**: `POST /api/v1/estimate/graph` sits beside the legacy, RAG and agent flows, which are unchanged. Every amount is in **hours**.
+
+```
+START -> extract_requirements -> classify_components -> search_budgets
+      -> generate_estimate -> validate_and_consolidate -> END
+```
+
+**Typed state** (`graph/state.py`). `EstimationState` is a `TypedDict` (`total=False`, so a run starts from `transcript` and `estimation_id` only). Two fields are accumulators with the `operator.add` reducer: `budget_matches` and `errors`. A node returns only the items it adds and they are appended, never overwritten.
+
+**Nodes are methods of `EstimationNodes`** (`graph/nodes.py`) with their dependencies injected (the structured LLM wrapper and the retriever). Each node is a pure partial update (`state in -> dict out`), so tests use fakes and never touch OpenAI or the database.
+
+**`status` rule.** The last node recomputes each line with the deterministic `calculate_estimate` (median of the matched hours plus 15% contingency); hours that drift from it are corrected and reported in `errors`. The status is `validated` only when there are no errors, no unbudgeted components and an estimate is present; otherwise it is `needs_review`.
+
+**Persistence.** An `AsyncPostgresSaver` on the project's Postgres stores a checkpoint after every node, with `thread_id = estimation_id`. Its `checkpoints*` tables are created by `setup()` at startup, and Alembic ignores them through `include_object`.
+
+**Observability.** Logfire records one span per node (`node: <name>`) plus FastAPI, asyncpg and httpx instrumentation. Set `LOGFIRE_TOKEN` to export; without it the instrumentation is a no-op.
+
+**Endpoint.**
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/estimate/graph \
+  -H "Content-Type: application/json" \
+  -d '{"transcript": "We need an online store with a product catalog, a cart and card checkout."}'
+```
+
+The response has `estimation_id`, `status`, `estimate` (lines, `total_hours`, `confidence`, `assumptions`), `errors`, `requirements` and `components`. Errors are generic `{reason, message}` bodies: `422` invalid body (empty or over 20000 characters, or a bad `estimation_id`), `503` `graph_not_configured` or `database_unavailable`, `502` the graph failed or `embeddings_failed`.
+
+**Run it from the command line.** It needs the pgvector container with the ingested budgets, `DATABASE_URL` and `OPENAI_API_KEY`. A real run calls the OpenAI API and writes checkpoints to the project Postgres.
+
+```bash
+PYTHONPATH=src uv run python scripts/run_graph.py session12/sample_transcript_complex.txt \
+  --model gpt-4o-mini --out session12/REPORT_graph.txt
+```
+
+It prints a plain-text report (requirements, components, budget matches, estimate, assumptions and errors) and, on stderr, the `estimation_id` used as the thread id, so you can find the checkpoints and the Logfire trace. Exit codes: `0` success, `1` the graph is not configured or the run failed (generic message on stderr), `2` unreadable transcript. `--estimation-id` sets the thread id and `--model` overrides `GRAPH_MODEL` for that run only.
+
+**Out of scope.** The searches run sequentially, one component after another. There are no retries, no fallback model and no human-in-the-loop step yet.
+
 ## Web UI (Rails)
 
 A Rails 8 web UI lives in [`../estimator-web/`](../estimator-web/README.md). Its root page is a **conversation** over the session endpoints (`/api/v1/sessions/...`): follow-up messages, file attachments, an audience selector and a memory panel (project, team, technologies, scope, turns), with a "New conversation" button that deletes the session. The original one-shot form (`POST /api/v1/estimate`, not the streaming one) stays at `/estimations/new` as "Single estimate", and successful estimates are kept as History in Postgres. Sessions live in the API process memory, so an API restart ends the conversation and the UI starts a new one. The Streamlit chat above, with its streaming markdown mode, is still available.
