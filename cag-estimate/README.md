@@ -879,6 +879,85 @@ It prints a plain-text report (requirements, components, budget matches, estimat
 
 **Out of scope.** The searches run sequentially, one component after another. There are no retries, no fallback model and no human-in-the-loop step yet.
 
+## Session 14: multi-agent supervisor with human review
+
+Session 14 reorganizes the S13 pipeline as a **supervisor with four worker agents** (`src/cag_estimate/multiagent/`, a hand-built `StateGraph` plus `Command`), gives each agent only the tools it needs, and adds a **persisted pause** so a person can approve, adjust or reject a doubtful estimate. It is **additive**: the S13 graph and every earlier flow are unchanged. Every amount is in **hours**.
+
+```
+START -> supervisor --Command(goto)--> requirements_extractor --\
+            ^   |                      budget_searcher          |
+            |   |                      estimate_generator        +-> back to supervisor
+            |   |                      coherence_validator      /
+            |   +--(all steps done)--> human_review_gate --(interrupt() when doubtful)--> finalize -> END
+            +---------------------------------------------------------------------------+
+```
+
+The supervisor asks the LLM (structured output) which agent runs next and routes with `Command(goto=...)`. Deterministic guards sit on top: a prerequisite missing in the state overrides the LLM choice (logged as `overridden` in the route), and `MULTIAGENT_MAX_STEPS` (default 8) bounds the loop. The supervisor has no tools.
+
+| Agent | Tools it may call |
+|-------|-------------------|
+| `requirements_extractor` | none (LLM only) |
+| `budget_searcher` | `search_budgets` |
+| `estimate_generator` | `calculate_estimate` (plus the LLM) |
+| `coherence_validator` | `validate_estimate` (computes the confidence and the review signals) |
+
+**Pause triggers.** `human_review_gate` calls `interrupt()` when the confidence is below `HUMAN_REVIEW_CONFIDENCE_THRESHOLD` (default `0.6`; reason `low_confidence`), when the estimate is outside the historical range (`outside_historical_range`) or when a component has no precedent (`no_precedent`). The run stops, the checkpoint is stored in Postgres (thread id = `estimation_id`) and survives a process restart.
+
+**Endpoints.**
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/estimate/multi-agent \
+  -H "Content-Type: application/json" \
+  -d '{"transcript": "...", "estimation_id": "demo-1"}'
+```
+
+```json
+{
+  "estimation_id": "demo-1",
+  "status": "awaiting_human_review",
+  "estimate": null,
+  "confidence": 0.4,
+  "review": {
+    "reason": "low_confidence",
+    "reasons": ["low_confidence", "no_precedent"],
+    "confidence": 0.4,
+    "estimate": {"lines": ["..."], "total_hours": 218.5, "confidence": "low", "assumptions": []}
+  },
+  "route": [{"step": 0, "next": "requirements_extractor", "reason": "...", "overridden": false}],
+  "errors": [],
+  "requirements": ["..."],
+  "components": [{"name": "Cart", "category": "backend"}]
+}
+```
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/estimate/multi-agent/demo-1/resume \
+  -H "Content-Type: application/json" \
+  -d '{"action": "adjust", "adjustments": [{"component": "Cart", "estimated_hours": 50}], "note": "checked with the client"}'
+```
+
+The resume body is `action` (`approve`, `adjust` or `reject`), `adjustments` (required and only valid with `adjust`) and an optional `note` (up to 500 characters). Errors are generic `{reason, message}` bodies: `404` unknown id, `409` the run is not paused, `422` invalid body or decision, `502` the graph failed, `503` not configured.
+
+**Status values.** `validated` (no errors, nothing to review), `needs_review` (errors or unbudgeted components, no pause), `awaiting_human_review` (response status of a paused run), and after the decision `human_approved`, `human_adjusted` or `human_rejected`.
+
+**Audit log.** Every tool call goes through the per-agent `ToolBox`. Allowed calls log `agent_action` (agent, tool, argument names and a count-only result summary); a call outside the agent's declared tools is refused and logs `agent_action_rejected`. Arguments, results and the transcript are never logged.
+
+**Run the two-process demo.** It needs the pgvector container, `DATABASE_URL` and `OPENAI_API_KEY`; a real start calls the OpenAI API.
+
+```bash
+# process 1: run until the graph pauses (exit 0), prints the HUMAN REVIEW block and the resume command
+PYTHONPATH=src uv run python scripts/run_multi_agent.py session14/sample_transcript_edge_case.txt \
+  --estimation-id demo-1
+
+# process 2 (any time later, even after a restart): decide and finish
+PYTHONPATH=src uv run python scripts/run_multi_agent.py --resume demo-1 \
+  --decision adjust --adjust "Cart=50" --note "checked with the client"
+```
+
+Exit codes: `0` success (a paused run is a success), `1` not configured, run failed, no checkpoint for that id or the run is not paused, `2` bad input (unreadable transcript, invalid decision such as `adjust` without `--adjust`). `session14/sample_transcript_happy_path.txt` is the course input meant to run without a pause and `sample_transcript_edge_case.txt` the one meant to pause.
+
+**Limits.** Routing by an LLM is non-deterministic, so the order of agents can vary between runs (the guards keep it valid, not identical). The confidence is a deterministic heuristic over the validator signals, not a calibrated probability. A person can only adjust the hours of lines that exist; unknown component names are reported in `errors`. No live result is claimed here: the samples have not been measured yet.
+
 ## Web UI (Rails)
 
 A Rails 8 web UI lives in [`../estimator-web/`](../estimator-web/README.md). Its root page is a **conversation** over the session endpoints (`/api/v1/sessions/...`): follow-up messages, file attachments, an audience selector and a memory panel (project, team, technologies, scope, turns), with a "New conversation" button that deletes the session. The original one-shot form (`POST /api/v1/estimate`, not the streaming one) stays at `/estimations/new` as "Single estimate", and successful estimates are kept as History in Postgres. Sessions live in the API process memory, so an API restart ends the conversation and the UI starts a new one. The Streamlit chat above, with its streaming markdown mode, is still available.
