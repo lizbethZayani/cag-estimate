@@ -5,7 +5,10 @@ from typing import Any
 import pytest
 
 from cag_estimate.agent.tools import (
+    ALLOWED_COMPLEXITIES,
+    ALLOWED_SECTORS,
     CONTINGENCY_FACTOR,
+    FILTERS_EMPTY_NOTE,
     SEARCH_TOP_K,
     TOOL_SCHEMAS,
     AgentTools,
@@ -95,9 +98,21 @@ def test_search_budgets_schema_takes_a_query_and_nullable_filters() -> None:
         assert set(field["type"]) == {"string", "null"}
 
 
+def test_search_budgets_filters_are_closed_enums_with_null() -> None:
+    properties = _tool("search_budgets")["parameters"]["properties"]["filters"]["properties"]
+    sector = properties["client_sector"]["enum"]
+    complexity = properties["complexity"]["enum"]
+    assert set(sector) == {"ecommerce", "finance", "healthcare", "industrial", None}
+    assert set(complexity) == {"low", "medium", "high", None}
+    assert set(ALLOWED_SECTORS) == set(sector) - {None}
+    assert set(ALLOWED_COMPLEXITIES) == set(complexity) - {None}
+
+
 def test_search_budgets_description_guides_the_model() -> None:
     description = _tool("search_budgets")["description"].lower()
-    for hint in ("english", "once per component", "distance", "empty", "estimated_hours"):
+    hints = ("english", "once per component", "distance", "empty", "estimated_hours")
+    hints += ("optional", "null by default", "explicitly")
+    for hint in hints:
         assert hint in description
 
 
@@ -183,8 +198,10 @@ def test_estimate_rejects_malformed_arguments(args: dict[str, Any]) -> None:
 
 async def test_search_maps_hits_to_items() -> None:
     retriever = FakeRetriever(make_response([make_hit()]))
-    items = await SearchBudgetsTool(retriever).search({"query": "shopping cart", "filters": None})
-    assert items == [
+    observation = await SearchBudgetsTool(retriever).search(
+        {"query": "shopping cart", "filters": None}
+    )
+    assert observation["items"] == [
         {
             "budget_id": "BUD-2024-005",
             "component": "Shopping cart",
@@ -207,7 +224,8 @@ async def test_search_builds_a_hybrid_request_without_rerank() -> None:
 async def test_search_truncates_the_content_preview() -> None:
     hit = make_hit()
     long_hit = hit.model_copy(update={"content": "x" * 1000})
-    items = await SearchBudgetsTool(FakeRetriever(make_response([long_hit]))).search({"query": "q"})
+    tool = SearchBudgetsTool(FakeRetriever(make_response([long_hit])))
+    items = (await tool.search({"query": "q"}))["items"]
     assert len(items[0]["content_preview"]) < 400
 
 
@@ -215,15 +233,15 @@ async def test_search_falls_back_to_the_component_id_and_skips_items_without_hou
     nameless = make_hit().model_copy(update={"content": "no component line"})
     hourless = make_hit(chunk_id=2)
     del hourless.metadata["estimated_hours"]
-    items = await SearchBudgetsTool(FakeRetriever(make_response([nameless, hourless]))).search(
-        {"query": "q"}
-    )
+    tool = SearchBudgetsTool(FakeRetriever(make_response([nameless, hourless])))
+    items = (await tool.search({"query": "q"}))["items"]
     assert [item["component"] for item in items] == ["CART-001"]
 
 
 async def test_search_omits_distance_for_a_lexical_only_hit() -> None:
     lexical = make_hit(distance=None)
-    items = await SearchBudgetsTool(FakeRetriever(make_response([lexical]))).search({"query": "q"})
+    tool = SearchBudgetsTool(FakeRetriever(make_response([lexical])))
+    items = (await tool.search({"query": "q"}))["items"]
     assert "distance" not in items[0]
 
 
@@ -235,15 +253,47 @@ async def test_search_applies_the_metadata_filters_it_documents() -> None:
     ]
     tool = SearchBudgetsTool(FakeRetriever(make_response(hits)))
     filters = {"client_sector": "ecommerce", "complexity": None}
-    items = await tool.search({"query": "q", "filters": filters})
+    items = (await tool.search({"query": "q", "filters": filters}))["items"]
     assert [item["budget_id"] for item in items] == ["B-2", "B-3"]
     filters = {"client_sector": "ecommerce", "complexity": "high"}
-    items = await tool.search({"query": "q", "filters": filters})
+    items = (await tool.search({"query": "q", "filters": filters}))["items"]
     assert [item["budget_id"] for item in items] == ["B-2"]
 
 
 async def test_search_with_no_hits_returns_an_empty_list() -> None:
-    assert await SearchBudgetsTool(FakeRetriever(make_response([]))).search({"query": "q"}) == []
+    tool = SearchBudgetsTool(FakeRetriever(make_response([])))
+    assert await tool.search({"query": "q"}) == {"items": []}
+
+
+async def test_search_notes_when_the_filters_empty_a_non_empty_result() -> None:
+    tool = SearchBudgetsTool(FakeRetriever(make_response([make_hit(sector="finance")])))
+    filters = {"client_sector": "ecommerce", "complexity": None}
+    observation = await tool.search({"query": "q", "filters": filters})
+    assert observation == {"items": [], "note": FILTERS_EMPTY_NOTE}
+    assert "null" in FILTERS_EMPTY_NOTE
+
+
+async def test_search_has_no_note_when_nothing_was_filtered() -> None:
+    tool = SearchBudgetsTool(FakeRetriever(make_response([])))
+    assert "note" not in await tool.search({"query": "q", "filters": None})
+    all_null = {"client_sector": None, "complexity": None}
+    assert "note" not in await tool.search({"query": "q", "filters": all_null})
+
+
+async def test_search_has_no_note_when_the_filters_keep_some_items() -> None:
+    tool = SearchBudgetsTool(FakeRetriever(make_response([make_hit()])))
+    filters = {"client_sector": "ecommerce", "complexity": None}
+    observation = await tool.search({"query": "q", "filters": filters})
+    assert "note" not in observation
+    assert len(observation["items"]) == 1
+
+
+async def test_search_ignores_filter_values_outside_the_allowed_sets() -> None:
+    tool = SearchBudgetsTool(FakeRetriever(make_response([make_hit()])))
+    invented = {"client_sector": "logistics", "complexity": "complex"}
+    observation = await tool.search({"query": "q", "filters": invented})
+    assert len(observation["items"]) == 1
+    assert "note" not in observation
 
 
 @pytest.mark.parametrize("args", [{}, {"query": ""}, {"query": "  "}, {"query": 3}])
@@ -266,6 +316,13 @@ async def test_dispatcher_routes_search_budgets() -> None:
     tools = AgentTools(FakeRetriever(make_response([make_hit()])))
     observation = await tools.run("search_budgets", {"query": "cart", "filters": None})
     assert [item["budget_id"] for item in observation["items"]] == ["BUD-2024-005"]
+
+
+async def test_dispatcher_passes_the_filter_note_through() -> None:
+    tools = AgentTools(FakeRetriever(make_response([make_hit(sector="finance")])))
+    filters = {"client_sector": "healthcare", "complexity": None}
+    observation = await tools.run("search_budgets", {"query": "cart", "filters": filters})
+    assert observation == {"items": [], "note": FILTERS_EMPTY_NOTE}
 
 
 async def test_dispatcher_routes_calculate_estimate() -> None:
@@ -308,6 +365,13 @@ def test_summary_of_a_search_lists_ids_and_hours() -> None:
 
 def test_summary_of_an_empty_search_says_so() -> None:
     assert summarize_observation({"items": []}) == "0 items"
+
+
+def test_summary_of_a_filtered_out_search_suggests_retrying_without_filters() -> None:
+    observation = {"items": [], "note": FILTERS_EMPTY_NOTE}
+    assert summarize_observation(observation) == (
+        "0 items (no match for the filters; retry without filters)"
+    )
 
 
 def test_summary_of_an_estimate_is_its_own_summary() -> None:

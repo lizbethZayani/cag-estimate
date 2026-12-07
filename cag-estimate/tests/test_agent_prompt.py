@@ -30,6 +30,10 @@ def test_prompt_renders_non_empty_text() -> None:
         "confidence",
         "retry once",
         "Do not ask the user",
+        "filters null",
+        "explicitly names a sector or complexity",
+        "returns no items",
+        "do not repeat a search",
     ],
 )
 def test_prompt_states_the_key_rules(rule: str) -> None:

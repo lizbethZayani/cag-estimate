@@ -25,9 +25,15 @@ SEARCH_TOP_K = 5
 CONTINGENCY_FACTOR = 0.15
 _PREVIEW_CHARS = 300
 _COMPONENT_LINE = re.compile(r"^Component:\s*(.+)$", re.MULTILINE)
-_FILTER_FIELDS = {"client_sector": "client_sector", "complexity": "complexity"}
+ALLOWED_SECTORS = ("ecommerce", "finance", "healthcare", "industrial")
+ALLOWED_COMPLEXITIES = ("low", "medium", "high")
+FILTERS_EMPTY_NOTE = "No item matched the filters; retry with filters set to null."
+_FILTER_VALUES = {"client_sector": ALLOWED_SECTORS, "complexity": ALLOWED_COMPLEXITIES}
 
-_STRING_OR_NULL = {"type": ["string", "null"]}
+
+def _enum_or_null(values: tuple[str, ...]) -> dict[str, Any]:
+    return {"type": ["string", "null"], "enum": [*values, None]}
+
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
@@ -41,10 +47,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "(the hours that past project spent), content_preview and, when available, "
             "distance (lower is closer; a large distance means the item may be irrelevant, "
             "so ignore it). Pass the estimated_hours of the relevant items to "
-            "calculate_estimate as reference_amounts. The optional filters narrow the "
-            "results by client_sector and complexity (exact match on the stored value); "
-            "pass null when you do not need them. If the list is empty, rephrase the query "
-            "(synonyms, a more generic component name) and search again; never invent numbers."
+            "calculate_estimate as reference_amounts. The filters are OPTIONAL and must be "
+            "null by default: set client_sector or complexity only when the transcript "
+            "explicitly states that sector or complexity. client_sector is one of "
+            "ecommerce, finance, healthcare, industrial; complexity is one of low, medium, "
+            "high. A filter that matches nothing empties the result. If the list is empty, "
+            "retry with the filters null and/or rephrase the query (synonyms, a more "
+            "generic component name); never invent numbers."
         ),
         "parameters": {
             "type": "object",
@@ -53,8 +62,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "filters": {
                     "type": ["object", "null"],
                     "properties": {
-                        "client_sector": _STRING_OR_NULL,
-                        "complexity": _STRING_OR_NULL,
+                        "client_sector": _enum_or_null(ALLOWED_SECTORS),
+                        "complexity": _enum_or_null(ALLOWED_COMPLEXITIES),
                     },
                     "required": ["client_sector", "complexity"],
                     "additionalProperties": False,
@@ -165,7 +174,7 @@ class SearchBudgetsTool:
     def __init__(self, retriever: Retriever) -> None:
         self._retriever = retriever
 
-    async def search(self, args: dict[str, Any]) -> list[dict[str, Any]]:
+    async def search(self, args: dict[str, Any]) -> dict[str, Any]:
         query = args.get("query")
         if not isinstance(query, str) or not query.strip():
             raise InvalidArgumentsError("query must be a non-empty string")
@@ -178,19 +187,22 @@ class SearchBudgetsTool:
             if _matches(hit, filters) and (item := _to_item(hit)) is not None
         ]
         log.info("agent_search_budgets", hits=len(response.results), returned=len(items))
-        return items
+        observation: dict[str, Any] = {"items": items}
+        if filters and not items and response.results:
+            observation["note"] = FILTERS_EMPTY_NOTE
+        return observation
 
 
 def _parse_filters(raw: Any) -> dict[str, str]:
-    """Keep only the filters the model actually set; ``None`` means no filter."""
+    """Keep only the filters the model set to an allowed value; anything else is no filter."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
         raise InvalidArgumentsError("filters must be an object or null")
     return {
-        metadata_key: value
-        for field, metadata_key in _FILTER_FIELDS.items()
-        if isinstance(value := raw.get(field), str) and value
+        field: value
+        for field, allowed in _FILTER_VALUES.items()
+        if isinstance(value := raw.get(field), str) and value in allowed
     }
 
 
@@ -248,7 +260,7 @@ class AgentTools:
             return {"error": f"Tool {name} failed ({type(exc).__name__})"}
 
     async def _run_search(self, arguments: dict[str, Any]) -> dict[str, Any]:
-        return {"items": await self._search.search(arguments)}
+        return await self._search.search(arguments)
 
     async def _run_estimate(self, arguments: dict[str, Any]) -> dict[str, Any]:
         return calculate_estimate(arguments)
@@ -259,12 +271,12 @@ def summarize_observation(observation: dict[str, Any]) -> str:
     if "error" in observation:
         return f"error: {observation['error']}"
     if "items" in observation:
-        return _summarize_items(observation["items"])
+        return _summarize_items(observation["items"], observation.get("note"))
     return str(observation.get("summary", ""))
 
 
-def _summarize_items(items: list[dict[str, Any]]) -> str:
+def _summarize_items(items: list[dict[str, Any]], note: str | None) -> str:
     if not items:
-        return "0 items"
+        return "0 items (no match for the filters; retry without filters)" if note else "0 items"
     listed = ", ".join(f"{item['budget_id']} ({item['estimated_hours']}h)" for item in items)
     return f"{len(items)} items: {listed}"
