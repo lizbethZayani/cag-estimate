@@ -12,7 +12,7 @@ from cag_estimate.agent.errors import (
     AgentMaxIterationsError,
     AgentOutputError,
 )
-from cag_estimate.agent.loop import AgentLoop
+from cag_estimate.agent.loop import CORRECTION_MESSAGE, AgentLoop
 from cag_estimate.agent.tools import TOOL_SCHEMAS
 from cag_estimate.agent.trace import AgentResult, TraceAction
 from cag_estimate.schemas.agent_estimate import AgentEstimate
@@ -54,6 +54,10 @@ def response(response_id: str, *output: SimpleNamespace, parsed: Any = None) -> 
 
 def final(response_id: str = "resp_final", *output: SimpleNamespace) -> SimpleNamespace:
     return response(response_id, *output, parsed=make_estimate())
+
+
+def calc(response_id: str = "resp_calc") -> SimpleNamespace:
+    return response(response_id, call("calculate_estimate", {"components": []}, "call_calc"))
 
 
 class FakeResponses:
@@ -166,6 +170,7 @@ async def test_several_function_calls_in_one_response() -> None:
                 call("search_budgets", {"query": "a", "filters": None}, "c1"),
                 call("search_budgets", {"query": "b", "filters": None}, "c2"),
             ),
+            calc(),
             final(),
         ]
     )
@@ -173,7 +178,7 @@ async def test_several_function_calls_in_one_response() -> None:
 
     result = await make_loop(client, tools).run(TRANSCRIPT)
 
-    assert [c[1]["query"] for c in tools.calls] == ["a", "b"]
+    assert [c[1]["query"] for c in tools.calls[:2]] == ["a", "b"]
     outputs = client.responses.calls[1]["input"]
     assert [o["call_id"] for o in outputs] == ["c1", "c2"]
     assert len(result.trace.steps[0].actions) == 2
@@ -181,7 +186,7 @@ async def test_several_function_calls_in_one_response() -> None:
 
 
 async def test_missing_reasoning_item_gives_an_empty_string() -> None:
-    client = FakeClient([response("resp_1", call("search_budgets", {}, "c1")), final()])
+    client = FakeClient([response("resp_1", call("search_budgets", {}, "c1")), calc(), final()])
 
     result = await make_loop(client, FakeTools()).run(TRANSCRIPT)
 
@@ -189,28 +194,32 @@ async def test_missing_reasoning_item_gives_an_empty_string() -> None:
 
 
 async def test_malformed_arguments_become_an_error_observation() -> None:
-    client = FakeClient([response("resp_1", call("search_budgets", "{not json", "c1")), final()])
+    client = FakeClient(
+        [response("resp_1", call("search_budgets", "{not json", "c1")), calc(), final()]
+    )
     tools = FakeTools()
 
     result = await make_loop(client, tools).run(TRANSCRIPT)
 
-    assert tools.calls == []
+    assert [c[0] for c in tools.calls] == ["calculate_estimate"]
     output = json.loads(client.responses.calls[1]["input"][0]["output"])
     assert output == {"error": "Invalid arguments for search_budgets"}
     assert result.trace.steps[0].observations == ["error: Invalid arguments for search_budgets"]
 
 
 async def test_non_object_arguments_become_an_error_observation() -> None:
-    client = FakeClient([response("resp_1", call("search_budgets", "[1, 2]", "c1")), final()])
+    client = FakeClient(
+        [response("resp_1", call("search_budgets", "[1, 2]", "c1")), calc(), final()]
+    )
     tools = FakeTools()
 
     await make_loop(client, tools).run(TRANSCRIPT)
 
-    assert tools.calls == []
+    assert [c[0] for c in tools.calls] == ["calculate_estimate"]
 
 
 async def test_tool_error_is_passed_through_as_an_observation() -> None:
-    client = FakeClient([response("resp_1", call("search_budgets", {}, "c1")), final()])
+    client = FakeClient([response("resp_1", call("search_budgets", {}, "c1")), calc(), final()])
     tools = FakeTools({"search_budgets": {"error": "Tool search_budgets failed (X)"}})
 
     result = await make_loop(client, tools).run(TRANSCRIPT)
@@ -221,12 +230,12 @@ async def test_tool_error_is_passed_through_as_an_observation() -> None:
 
 
 async def test_unknown_tool_goes_through_tools_run() -> None:
-    client = FakeClient([response("resp_1", call("mystery", {"a": 1}, "c1")), final()])
+    client = FakeClient([response("resp_1", call("mystery", {"a": 1}, "c1")), calc(), final()])
     tools = FakeTools()
 
     await make_loop(client, tools).run(TRANSCRIPT)
 
-    assert tools.calls == [("mystery", {"a": 1})]
+    assert tools.calls[0] == ("mystery", {"a": 1})
 
 
 async def test_max_iterations_raises_with_the_partial_trace() -> None:
@@ -262,7 +271,7 @@ async def test_provider_failure_is_generic_and_chained() -> None:
 
 
 async def test_missing_parsed_output_raises_output_error() -> None:
-    client = FakeClient([response("r1", parsed=None)])
+    client = FakeClient([calc(), response("r1", parsed=None)])
 
     with pytest.raises(AgentOutputError):
         await make_loop(client, FakeTools()).run(TRANSCRIPT)
@@ -298,7 +307,11 @@ async def test_validation_error_reports_rules_only() -> None:
 
 async def test_transcript_arguments_and_observations_are_never_logged() -> None:
     client = FakeClient(
-        [response("r1", call("search_budgets", {"query": "TOPSECRETQUERY"}, "c1")), final()]
+        [
+            response("r1", call("search_budgets", {"query": "TOPSECRETQUERY"}, "c1")),
+            calc(),
+            final(),
+        ]
     )
     tools = FakeTools({"search_budgets": {"items": [{"budget_id": "B", "estimated_hours": 1}]}})
 
@@ -309,4 +322,61 @@ async def test_transcript_arguments_and_observations_are_never_logged() -> None:
     assert "SECRET-TRANSCRIPT-TEXT" not in dumped
     assert "TOPSECRETQUERY" not in dumped
     steps = [e for e in logs if e["event"] == "agent_step"]
-    assert [(e["step"], e["tool_calls"]) for e in steps] == [(1, 1), (2, 0)]
+    assert [(e["step"], e["tool_calls"]) for e in steps] == [(1, 1), (2, 1), (3, 0)]
+
+
+async def test_final_answer_without_calculate_gets_one_corrective_turn() -> None:
+    client = FakeClient(
+        [
+            response("r1", reasoning("Search"), call("search_budgets", {}, "c1")),
+            final("r2", reasoning("I did the math myself")),
+            response("r3", reasoning("Calculating"), call("calculate_estimate", {}, "c3")),
+            final("r4", reasoning("Done")),
+        ]
+    )
+    tools = FakeTools({"calculate_estimate": {"summary": "1 components, total 11.5h"}})
+
+    with capture_logs() as logs:
+        result = await make_loop(client, tools).run(TRANSCRIPT)
+
+    assert result.estimate == make_estimate()
+    calls = client.responses.calls
+    assert len(calls) == 4
+    assert calls[2]["previous_response_id"] == "r2"
+    assert calls[2]["input"] == [{"role": "user", "content": CORRECTION_MESSAGE}]
+    for each in calls:
+        assert each["instructions"] == INSTRUCTIONS
+        assert each["tools"] == TOOL_SCHEMAS
+        assert each["text_format"] is AgentEstimate
+        assert each["reasoning"] == {"effort": "low", "summary": "auto"}
+    steps = result.trace.steps
+    assert [s.index for s in steps] == [1, 2, 3, 4]
+    assert steps[1].reasoning == "I did the math myself"
+    assert steps[1].actions == [TraceAction("final_answer_rejected", {})]
+    assert steps[1].observations == ["rejected: calculate_estimate was not called"]
+    assert steps[2].actions == [TraceAction("calculate_estimate", {})]
+    assert steps[3].actions == [TraceAction("final_answer", {})]
+    rejected = [e for e in logs if e["event"] == "agent_final_rejected"]
+    assert [e["step"] for e in rejected] == [2]
+
+
+async def test_second_answer_without_calculate_raises_output_error() -> None:
+    client = FakeClient([final("r1"), final("r2")])
+
+    with pytest.raises(AgentOutputError, match="without calling calculate_estimate"):
+        await make_loop(client, FakeTools()).run(TRANSCRIPT)
+
+    assert len(client.responses.calls) == 2
+
+
+async def test_rejected_turn_counts_toward_max_iterations() -> None:
+    client = FakeClient([final("r1"), calc("r2"), final("r3")])
+
+    with pytest.raises(AgentMaxIterationsError) as excinfo:
+        await make_loop(client, FakeTools(), max_iterations=2).run(TRANSCRIPT)
+
+    assert len(client.responses.calls) == 2
+    assert [s.actions[0].tool for s in excinfo.value.trace.steps] == [
+        "final_answer_rejected",
+        "calculate_estimate",
+    ]

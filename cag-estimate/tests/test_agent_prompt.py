@@ -34,6 +34,8 @@ def test_prompt_renders_non_empty_text() -> None:
         "explicitly names a sector or complexity",
         "returns no items",
         "do not repeat a search",
+        "only AFTER `calculate_estimate` has been called",
+        "never be costed at zero",
     ],
 )
 def test_prompt_states_the_key_rules(rule: str) -> None:

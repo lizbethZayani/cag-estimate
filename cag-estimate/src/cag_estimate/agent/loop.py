@@ -8,6 +8,7 @@ carry them over. The transcript, tool arguments and observations are never logge
 """
 
 import json
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import structlog
@@ -27,6 +28,23 @@ log = structlog.get_logger()
 
 _FINAL_ACTION = "final_answer"
 _FINAL_OBSERVATION = "structured estimate returned"
+_REJECTED_ACTION = "final_answer_rejected"
+_REJECTED_OBSERVATION = "rejected: calculate_estimate was not called"
+_CALCULATE_TOOL = "calculate_estimate"
+
+CORRECTION_MESSAGE = (
+    "You answered without calling calculate_estimate. Call calculate_estimate once with every "
+    "component and the estimated_hours of its relevant search results as reference_amounts, "
+    "then answer again using its numbers."
+)
+
+
+@dataclass
+class _RunState:
+    """Per-run guard state: whether calculate_estimate ran and the correction was spent."""
+
+    calculated: bool = False
+    rejected: bool = False
 
 
 class ToolRunner(Protocol):
@@ -65,6 +83,7 @@ class AgentLoop:
             AgentMaxIterationsError: No final answer within ``max_iterations`` turns.
         """
         steps: list[TraceStep] = []
+        state = _RunState()
         turn_input: str | list[dict[str, Any]] = transcript
         previous_id: str | None = None
         for index in range(1, self._max_iterations + 1):
@@ -72,10 +91,13 @@ class AgentLoop:
             calls = [item for item in response.output if item.type == "function_call"]
             log.info("agent_step", step=index, tool_calls=len(calls))
             reasoning = _reasoning_text(response.output)
-            if not calls:
+            if calls:
+                step, turn_input = await self._act(index, reasoning, calls, state)
+            elif state.calculated:
                 steps.append(_final_step(index, reasoning))
                 return AgentResult(_final_estimate(response), AgentTrace(steps))
-            step, turn_input = await self._act(index, reasoning, calls)
+            else:
+                step, turn_input = _reject_final(index, reasoning, state)
             steps.append(step)
             previous_id = response.id
         raise AgentMaxIterationsError(self._max_iterations, AgentTrace(steps))
@@ -101,12 +123,13 @@ class AgentLoop:
             raise AgentGenerationError("the generation request failed") from exc
 
     async def _act(
-        self, index: int, reasoning: str, calls: list[Any]
+        self, index: int, reasoning: str, calls: list[Any], state: _RunState
     ) -> tuple[TraceStep, list[dict[str, Any]]]:
         actions: list[TraceAction] = []
         observations: list[str] = []
         outputs: list[dict[str, Any]] = []
         for item in calls:
+            state.calculated = state.calculated or item.name == _CALCULATE_TOOL
             arguments = _parse_arguments(item.arguments)
             if arguments is None:
                 observation: dict[str, Any] = {"error": f"Invalid arguments for {item.name}"}
@@ -139,6 +162,18 @@ def _parse_arguments(raw: str) -> dict[str, Any] | None:
 
 def _final_step(index: int, reasoning: str) -> TraceStep:
     return TraceStep(index, reasoning, [TraceAction(_FINAL_ACTION, {})], [_FINAL_OBSERVATION])
+
+
+def _reject_final(
+    index: int, reasoning: str, state: _RunState
+) -> tuple[TraceStep, list[dict[str, Any]]]:
+    """Reject a final answer given before ``calculate_estimate``; allowed once per run."""
+    if state.rejected:
+        raise AgentOutputError("the agent answered without calling calculate_estimate")
+    state.rejected = True
+    log.info("agent_final_rejected", step=index)
+    step = TraceStep(index, reasoning, [TraceAction(_REJECTED_ACTION, {})], [_REJECTED_OBSERVATION])
+    return step, [{"role": "user", "content": CORRECTION_MESSAGE}]
 
 
 def _final_estimate(response: Any) -> AgentEstimate:
