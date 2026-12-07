@@ -29,6 +29,17 @@ def test_agent_defaults() -> None:
     assert settings.agent_max_output_tokens == 16000
 
 
+def test_graph_defaults(monkeypatch) -> None:
+    for name in ("GRAPH_MODEL", "GRAPH_MAX_OUTPUT_TOKENS", "LOGFIRE_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.graph_model == "gpt-4o-mini"
+    assert settings.graph_max_output_tokens == 4000
+    assert settings.logfire_token is None
+
+
 def test_generation_settings_are_read_from_environment(monkeypatch) -> None:
     monkeypatch.setenv("GENERATION_MODEL", "gpt-4o")
     monkeypatch.setenv("RAG_TOP_K", "4")
