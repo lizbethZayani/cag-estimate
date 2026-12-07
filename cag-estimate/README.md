@@ -788,6 +788,57 @@ It writes `session11/ragas_samples.json` and `session11/ragas_raw.json`; add `--
 
 To reproduce, follow [`session11/MANUAL_VALIDATION.md`](session11/MANUAL_VALIDATION.md); the results template is [`session11/RESULTS.md`](session11/RESULTS.md).
 
+## Session 12: agent loop
+
+Session 12 adds an estimation **agent** written by hand (no framework). It receives a meeting transcript, decomposes it into components, searches the historical budgets once per component, computes each estimate deterministically and returns a structured estimate plus a readable trace. It is **additive**: the new endpoint `POST /api/v1/estimate/agent` sits beside the legacy and RAG flows, which are unchanged.
+
+**Loop** (`agent/loop.py`). Reason -> act -> observe over the OpenAI Responses API. Each turn runs the model's `function_call` items, answers them with `function_call_output` items carrying the same `call_id`, and chains turns with `previous_response_id`. It stops when the model answers without a tool call (the structured estimate) or after `AGENT_MAX_ITERATIONS` turns (`AgentMaxIterationsError`, carrying the partial trace). A tool failure never raises: the model receives a short generic error as an observation and can react to it.
+
+**Tools** (`agent/tools.py`), both with flat `strict: true` schemas:
+
+- `search_budgets`: wraps the hybrid `SemanticRetriever` (no rerank). One call per component, optional `client_sector` / `complexity` filters.
+- `calculate_estimate`: deterministic. Median of the reference hours plus 15% contingency, with an `unbudgeted` flag when there are no references.
+
+**Trace** (`agent/trace_render.py`). Each model turn is a `STEP n` with `reasoning` (the reasoning summary), the `action` calls and their `observation`s. The CLI prints a Markdown report (estimate table and fenced trace); the endpoint returns the structured steps and the same text as `trace_text`.
+
+**Run it** (needs the pgvector container with the ingested budgets, see above; a live run spends OpenAI credit, the tests never call OpenAI):
+
+```bash
+# Debug cheaply: simple transcript on gpt-5-mini
+PYTHONPATH=src uv run python scripts/run_agent.py session12/sample_transcript_simple.txt --model gpt-5-mini
+
+# Full run: complex transcript on gpt-5, report saved to a file
+PYTHONPATH=src uv run python scripts/run_agent.py session12/sample_transcript_complex.txt --model gpt-5 --out session12/TRACE_complex.md
+```
+
+The script exits `0` on success, `1` when the agent is not configured or failed (a generic message on stderr; on the step limit the partial trace goes to stdout), `2` on an unreadable transcript. Logs go to stderr.
+
+**Endpoint.**
+
+```bash
+curl -s -X POST http://localhost:8000/api/v1/estimate/agent \
+  -H "Content-Type: application/json" \
+  -d '{"transcript": "We need an online store with a product catalog, a cart and card checkout."}'
+```
+
+The response has `estimate`, `trace` (steps with `index`, `reasoning`, `actions[{tool, arguments}]`, `observations`), `trace_text` and `prompt_version`. Errors are generic `{reason, message}` bodies: `422` invalid body (empty or over 20000 characters), `503` `agent_not_configured` (no OpenAI key or retriever) or `database_unavailable`, `502` `agent_did_not_finish` (step limit), `agent_failed` (model call or final answer failed) or `embeddings_failed`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AGENT_MODEL` | `gpt-5` | model of the loop (the script's `--model` overrides it) |
+| `AGENT_REASONING_EFFORT` | `medium` | reasoning effort of every turn |
+| `AGENT_MAX_ITERATIONS` | `10` | model turns before the run is abandoned |
+| `AGENT_MAX_OUTPUT_TOKENS` | `16000` | output budget per turn |
+
+**Design notes.**
+
+- The agent writes its search queries in **English**: the corpus is English and the transcripts are Spanish.
+- `client.responses.parse` is the SDK wrapper of `responses.create` that adds strict structured output for the final answer; the loop is still driven by hand.
+- The `client_sector` / `complexity` filters are applied **after** retrieval because `SearchRequest` has no filters, so a filtered search may return fewer than the requested results.
+- The transcript, tool arguments and observations are never logged.
+
+**Limits.** A run is bounded by `AGENT_MAX_ITERATIONS`; a run that does not finish returns `502` (CLI: exit `1` with the partial trace). Estimates are only as good as the retrieved history: the agent flags components with no reference as `unbudgeted`.
+
 ## Web UI (Rails)
 
 A Rails 8 web UI lives in [`../estimator-web/`](../estimator-web/README.md). Its root page is a **conversation** over the session endpoints (`/api/v1/sessions/...`): follow-up messages, file attachments, an audience selector and a memory panel (project, team, technologies, scope, turns), with a "New conversation" button that deletes the session. The original one-shot form (`POST /api/v1/estimate`, not the streaming one) stays at `/estimations/new` as "Single estimate", and successful estimates are kept as History in Postgres. Sessions live in the API process memory, so an API restart ends the conversation and the UI starts a new one. The Streamlit chat above, with its streaming markdown mode, is still available.
