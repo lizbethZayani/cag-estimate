@@ -10,7 +10,7 @@ from cag_estimate.multiagent.schemas import NextAgent, RouteDecision
 from cag_estimate.multiagent.state import MultiAgentState
 from cag_estimate.prompts.loader import render_supervisor_prompt
 
-FINAL_NODE = "finalize"
+FINAL_NODE = "human_review_gate"
 MAX_STEPS_REASON = "max_steps_reached"
 MAX_STEPS_ERROR = "supervisor stopped: max steps reached"
 

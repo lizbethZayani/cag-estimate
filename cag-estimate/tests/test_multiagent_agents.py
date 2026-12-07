@@ -115,3 +115,15 @@ async def test_finalize_marks_errors_or_missing_estimate_needs_review() -> None:
 
     assert (await finalize({"estimate": estimate, "errors": ["x"]}))["status"] == "needs_review"
     assert (await finalize({}))["status"] == "needs_review"
+
+
+async def test_finalize_maps_a_human_decision_to_its_status() -> None:
+    estimate = estimate_output().model_dump()
+    expected = {
+        "approve": "human_approved",
+        "adjust": "human_adjusted",
+        "reject": "human_rejected",
+    }
+    for action, status in expected.items():
+        state = {"estimate": estimate, "errors": ["x"], "human_decision": {"action": action}}
+        assert (await finalize(state))["status"] == status

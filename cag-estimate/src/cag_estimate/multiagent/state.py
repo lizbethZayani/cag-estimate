@@ -21,7 +21,7 @@ class MultiAgentState(TypedDict, total=False):
     estimate: dict | None
     validation: dict | None
     confidence: float | None
-    # "validated" | "needs_review" | "approved" | "adjusted" | "rejected"
+    # "validated" | "needs_review" | "human_approved" | "human_adjusted" | "human_rejected"
     status: str | None
     review_reasons: list[str]
     human_decision: dict | None

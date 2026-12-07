@@ -19,6 +19,12 @@ from cag_estimate.prompts.loader import (
     render_graph_extract_prompt,
 )
 
+HUMAN_STATUS = {
+    "approve": "human_approved",
+    "adjust": "human_adjusted",
+    "reject": "human_rejected",
+}
+
 
 def _entry(agent: str, summary: str) -> list[dict[str, str]]:
     return [{"agent": agent, "summary": summary}]
@@ -92,7 +98,15 @@ class Agents:
         return await self._toolbox.call("budget_searcher", "search_budgets", args)
 
 
+def final_status(state: MultiAgentState) -> str:
+    """A human decision decides the status; otherwise the S13 rule applies."""
+    decision = state.get("human_decision")
+    if decision:
+        return HUMAN_STATUS[decision["action"]]
+    return status_for(state.get("estimate"), state.get("errors", []))
+
+
 async def finalize(state: MultiAgentState) -> dict[str, Any]:
-    """Set the final status with the same rule as the S13 graph."""
+    """Set the final status."""
     with node_span("finalize"):
-        return {"status": status_for(state.get("estimate"), state.get("errors", []))}
+        return {"status": final_status(state)}

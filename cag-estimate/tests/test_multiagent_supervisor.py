@@ -42,20 +42,20 @@ async def test_each_prerequisite_gate_picks_the_next_missing_step() -> None:
         ),
     ]
     for state, expected in cases:
-        command = await Supervisor(router("finalize"), max_steps=8)(state)
+        command = await Supervisor(router("human_review_gate"), max_steps=8)(state)
         assert command.goto == expected
 
 
-async def test_cannot_finalize_before_validation() -> None:
+async def test_cannot_review_before_validation() -> None:
     state = {"requirements": ["r"], "components": COMPONENTS, "steps": 2, "estimate": {}}
 
-    command = await Supervisor(router("finalize"), max_steps=8)(state)
+    command = await Supervisor(router("human_review_gate"), max_steps=8)(state)
 
     assert command.goto == "budget_searcher"
     assert command.update["route_log"][0]["overridden"] is True
 
 
-async def test_max_steps_goes_to_finalize_without_asking_the_router() -> None:
+async def test_max_steps_goes_to_the_gate_without_asking_the_router() -> None:
     llm = router()
     supervisor = Supervisor(llm, max_steps=3)
 

@@ -2,9 +2,16 @@
 
 from typing import Any
 
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph.state import CompiledStateGraph
+
 from cag_estimate.graph.schemas import GraphEstimate
+from cag_estimate.multiagent.agents import Agents
+from cag_estimate.multiagent.build import build_multiagent_graph
+from cag_estimate.multiagent.gate import ReviewGate
 from cag_estimate.multiagent.privilege import ToolBox
 from cag_estimate.multiagent.schemas import RouteDecision
+from cag_estimate.multiagent.supervisor import Supervisor
 from tests.graph_fakes import ScriptedLlm, healthy_retriever, llm_script
 
 COMPONENTS = [
@@ -45,3 +52,29 @@ def router(*targets: str) -> RecordingLlm:
 def estimate_output(auth_hours: float = 92.0) -> GraphEstimate:
     """The scripted S13 estimate (the third output of ``llm_script``)."""
     return llm_script(auth_hours=auth_hours)._outputs[-1]
+
+
+ORDER = [
+    "requirements_extractor",
+    "budget_searcher",
+    "estimate_generator",
+    "coherence_validator",
+    "human_review_gate",
+]
+# No confidence reaches this value, so every run pauses for review.
+ALWAYS_REVIEW = 1.5
+
+
+def graph_for(
+    *targets: str,
+    threshold: float = 0.6,
+    checkpointer: MemorySaver | None = None,
+    toolbox: ToolBox | None = None,
+    max_steps: int = 10,
+) -> CompiledStateGraph:
+    """A compiled multi-agent graph over the scripted fakes."""
+    agents = Agents(llm_script(), toolbox or RecordingToolBox())
+    supervisor = Supervisor(router(*targets), max_steps)
+    return build_multiagent_graph(
+        agents, supervisor, ReviewGate(threshold), checkpointer or MemorySaver()
+    )
