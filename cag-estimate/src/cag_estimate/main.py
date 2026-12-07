@@ -21,9 +21,17 @@ from cag_estimate.config import get_settings
 from cag_estimate.db.session import dispose_async_engine
 from cag_estimate.embedding_pipeline.router import router as embeddings_router
 from cag_estimate.embedding_pipeline.search_router import router as search_router
+from cag_estimate.graph.assembly import build_estimation_graph
+from cag_estimate.graph.observability import configure_observability
 from cag_estimate.logging_config import configure_logging
 from cag_estimate.request_context import REQUEST_ID_HEADER, resolve_request_id
-from cag_estimate.routers import agent_estimation, estimations, rag_estimation, sessions
+from cag_estimate.routers import (
+    agent_estimation,
+    estimations,
+    graph_estimation,
+    rag_estimation,
+    sessions,
+)
 
 
 # Health check response model
@@ -35,10 +43,17 @@ class HealthStatus(BaseModel):
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Configure logging at startup and release the database engine at shutdown."""
-    configure_logging(get_settings().log_level)
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Configure logging, tracing and the graph at startup; release resources at shutdown."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    configure_observability(app, settings.logfire_token)
+    assembly = await build_estimation_graph(settings)
+    app.state.graph = assembly.graph
+    app.state.graph_checkpointer = assembly.checkpointer
     yield
+    if assembly.checkpointer is not None:
+        await assembly.checkpointer.close()
     await dispose_async_engine()
 
 
@@ -81,6 +96,7 @@ async def correlate_request(request: Request, call_next: RequestResponseEndpoint
 app.include_router(estimations.router)
 app.include_router(rag_estimation.router)
 app.include_router(agent_estimation.router)
+app.include_router(graph_estimation.router)
 app.include_router(sessions.router)
 app.include_router(embeddings_router)
 app.include_router(search_router)

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from alembic import context
 from cag_estimate.config import get_settings
 from cag_estimate.db import models  # noqa: F401  (registers the tables on Base.metadata)
+from cag_estimate.db.alembic_filters import include_object
 from cag_estimate.db.base import Base
 
 config = context.config
@@ -33,6 +34,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -42,7 +44,9 @@ def run_migrations_offline() -> None:
 def do_run_migrations(connection: Connection) -> None:
     # Reflection and autogenerate need to know the pgvector column type.
     connection.dialect.ischema_names["vector"] = pgvector.sqlalchemy.Vector
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection, target_metadata=target_metadata, include_object=include_object
+    )
 
     with context.begin_transaction():
         context.run_migrations()
