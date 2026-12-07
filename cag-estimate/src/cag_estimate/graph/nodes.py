@@ -64,7 +64,7 @@ class EstimationNodes:
         with node_span("generate_estimate"):
             components = state["components"]
             matches = state.get("budget_matches", [])
-            reference = _reference_lines(components, matches)
+            reference = reference_lines(components, matches)
             system, user = render_graph_estimate_prompt(components, matches, reference)
             estimate = await self._llm.parse(system, user, GraphEstimate)
             return {"estimate": estimate.model_dump()}
@@ -72,8 +72,9 @@ class EstimationNodes:
     async def validate_and_consolidate(self, state: EstimationState) -> dict[str, Any]:
         with node_span("validate_and_consolidate"):
             estimate = state.get("estimate")
-            reference = _reference_lines(state["components"], state.get("budget_matches", []))
-            consolidated, new_errors = _consolidate(estimate, reference, state)
+            matches = state.get("budget_matches", [])
+            reference = reference_lines(state["components"], matches)
+            consolidated, new_errors = consolidate(estimate, reference, matches)
             all_errors = [*state.get("errors", []), *new_errors]
             return {
                 "estimate": consolidated,
@@ -95,7 +96,7 @@ class EstimationNodes:
         ]
 
 
-def _reference_lines(
+def reference_lines(
     components: list[Component], matches: list[BudgetMatch]
 ) -> list[dict[str, Any]]:
     """Deterministic per-component hours (median of the matches plus contingency)."""
@@ -107,14 +108,14 @@ def _reference_lines(
     return calculate_estimate({"components": request})["components"]
 
 
-def _consolidate(
-    estimate: dict | None, reference: list[dict[str, Any]], state: EstimationState
+def consolidate(
+    estimate: dict | None, reference: list[dict[str, Any]], matches: list[BudgetMatch]
 ) -> tuple[dict | None, list[str]]:
     lines = (estimate or {}).get("lines") or []
     if not lines:
         return estimate, ["the estimate has no lines"]
     by_name = {line["name"]: line for line in reference}
-    allowed_ids = _allowed_ids(state.get("budget_matches", []))
+    allowed_ids = _allowed_ids(matches)
     errors = _coverage_errors(lines, by_name)
     kept: list[dict[str, Any]] = []
     for line in lines:
