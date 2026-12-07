@@ -67,13 +67,13 @@ class RagGenerator:
                 max_output_tokens=self._max_output_tokens,
             )
         except ValidationError as exc:
-            raise RagOutputInvalidError(_failed_rules(exc)) from exc
+            raise RagOutputInvalidError(failed_rules(exc)) from exc
         except Exception as exc:
             log.warning("rag_generation_failed", error_type=type(exc).__name__)
             raise RagGenerationError("the generation request failed") from exc
 
 
-def _failed_rules(exc: ValidationError) -> str:
+def failed_rules(exc: ValidationError) -> str:
     """The validation messages (rules, not input values), short enough for a retry prompt."""
     messages = [error["msg"].removeprefix(_VALUE_ERROR_PREFIX) for error in exc.errors()]
     return " ".join(messages)[:_MAX_RULE_CHARS]
