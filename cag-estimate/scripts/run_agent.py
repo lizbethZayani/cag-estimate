@@ -37,7 +37,7 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_BAD_INPUT = 2
 
-MODELS = ("gpt-5-mini", "gpt-5")
+MODELS = ("gpt-5-nano", "gpt-5-mini", "gpt-5")
 NOT_CONFIGURED = "error: the agent is not configured (needs OPENAI_API_KEY and DATABASE_URL)"
 AGENT_FAILED = "error: the agent failed; see the logs on stderr"
 AGENT_DID_NOT_FINISH = "error: the agent did not finish within its step limit; partial trace above"
