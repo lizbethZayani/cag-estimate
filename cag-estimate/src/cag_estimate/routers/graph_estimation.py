@@ -23,7 +23,7 @@ GRAPH_NOT_CONFIGURED = "The estimation graph is not configured."
 GRAPH_FAILED = "The estimation graph could not produce an estimate. Please try again later."
 
 
-def _detail(reason: str, message: str) -> dict[str, str]:
+def error_detail(reason: str, message: str) -> dict[str, str]:
     return {"reason": reason, "message": message}
 
 
@@ -32,7 +32,7 @@ def get_estimation_graph(request: Request) -> Any:
     graph = getattr(request.app.state, "graph", None)
     if graph is None:
         raise HTTPException(
-            status_code=503, detail=_detail("graph_not_configured", GRAPH_NOT_CONFIGURED)
+            status_code=503, detail=error_detail("graph_not_configured", GRAPH_NOT_CONFIGURED)
         )
     return graph
 
@@ -40,16 +40,16 @@ def get_estimation_graph(request: Request) -> Any:
 Graph = Annotated[Any, Depends(get_estimation_graph)]
 
 
-def _to_http_error(exc: Exception) -> HTTPException:
+def to_http_error(exc: Exception) -> HTTPException:
     """Map a failure to a generic HTTP error; the exception text never reaches the client."""
     if isinstance(exc, SearchEmbeddingError):
         return HTTPException(
-            status_code=502, detail=_detail("embeddings_failed", EMBEDDINGS_FAILED)
+            status_code=502, detail=error_detail("embeddings_failed", EMBEDDINGS_FAILED)
         )
     if isinstance(exc, DATABASE_ERRORS):
-        detail = _detail("database_unavailable", DATABASE_UNAVAILABLE)
+        detail = error_detail("database_unavailable", DATABASE_UNAVAILABLE)
         return HTTPException(status_code=503, detail=detail)
-    return HTTPException(status_code=502, detail=_detail("graph_failed", GRAPH_FAILED))
+    return HTTPException(status_code=502, detail=error_detail("graph_failed", GRAPH_FAILED))
 
 
 @router.post("/estimate/graph", response_model=GraphEstimateResponse)
@@ -68,4 +68,4 @@ async def estimate_graph(request: GraphEstimateRequest, graph: Graph) -> GraphEs
         return GraphEstimateResponse.from_state(state)
     except Exception as exc:
         log.error("graph_estimate_failed", error_type=type(exc).__name__)
-        raise _to_http_error(exc) from exc
+        raise to_http_error(exc) from exc

@@ -24,11 +24,13 @@ from cag_estimate.embedding_pipeline.search_router import router as search_route
 from cag_estimate.graph.assembly import build_estimation_graph
 from cag_estimate.graph.observability import configure_observability
 from cag_estimate.logging_config import configure_logging
+from cag_estimate.multiagent.assembly import build_multiagent_assembly
 from cag_estimate.request_context import REQUEST_ID_HEADER, resolve_request_id
 from cag_estimate.routers import (
     agent_estimation,
     estimations,
     graph_estimation,
+    multiagent_estimation,
     rag_estimation,
     sessions,
 )
@@ -51,6 +53,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     assembly = await build_estimation_graph(settings)
     app.state.graph = assembly.graph
     app.state.graph_checkpointer = assembly.checkpointer
+    saver = assembly.checkpointer.saver if assembly.checkpointer else None
+    app.state.multiagent_graph = build_multiagent_assembly(settings, saver).graph
     yield
     if assembly.checkpointer is not None:
         await assembly.checkpointer.close()
@@ -97,6 +101,7 @@ app.include_router(estimations.router)
 app.include_router(rag_estimation.router)
 app.include_router(agent_estimation.router)
 app.include_router(graph_estimation.router)
+app.include_router(multiagent_estimation.router)
 app.include_router(sessions.router)
 app.include_router(embeddings_router)
 app.include_router(search_router)
