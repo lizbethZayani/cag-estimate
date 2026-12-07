@@ -7,6 +7,8 @@ import redis
 import structlog
 from openai import AsyncOpenAI, OpenAI
 
+from cag_estimate.agent.loop import AgentLoop
+from cag_estimate.agent.tools import AgentTools
 from cag_estimate.cache.semantic import EstimationSemanticCache
 from cag_estimate.cache.vectorizer import LazyOpenAIVectorizer
 from cag_estimate.config import get_settings
@@ -17,6 +19,7 @@ from cag_estimate.embedding_pipeline.ingest_service import RagIngestService
 from cag_estimate.embedding_pipeline.reranker import CrossEncoderReranker
 from cag_estimate.embedding_pipeline.retriever import SemanticRetriever
 from cag_estimate.prompts import render_system_prompt
+from cag_estimate.prompts.loader import render_agent_prompt
 from cag_estimate.services.cache import get_cache
 from cag_estimate.services.critic import Critic
 from cag_estimate.services.estimation import EstimationService
@@ -156,6 +159,33 @@ def build_rag_estimation_service() -> RagEstimationService | None:
 def get_rag_estimation_service() -> RagEstimationService | None:
     """Process-wide RAG estimation service (None when not configured)."""
     return build_rag_estimation_service()
+
+
+def build_agent_loop(model: str | None = None) -> AgentLoop | None:
+    """Tool-calling agent loop, or None without a retriever or an OpenAI key.
+
+    ``model`` overrides ``AGENT_MODEL`` (for example ``gpt-5-mini`` for a cheap debug run).
+    """
+    settings = get_settings()
+    retriever = get_semantic_retriever()
+    if retriever is None or not settings.openai_api_key:
+        log.warning("agent_unavailable", reason="no_retriever_or_openai_key")
+        return None
+    return AgentLoop(
+        AsyncOpenAI(api_key=settings.openai_api_key),
+        AgentTools(retriever),
+        model or settings.agent_model,
+        settings.agent_max_iterations,
+        render_agent_prompt(),
+        settings.agent_max_output_tokens,
+        settings.agent_reasoning_effort,
+    )
+
+
+@lru_cache
+def get_agent_loop() -> AgentLoop | None:
+    """Process-wide agent loop (None when not configured)."""
+    return build_agent_loop()
 
 
 def build_reranker() -> CrossEncoderReranker:

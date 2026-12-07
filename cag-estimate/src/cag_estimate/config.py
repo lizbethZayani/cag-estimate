@@ -72,6 +72,12 @@ class Settings(BaseSettings):
     # Retrieved chunks passed to the generator as context.
     rag_top_k: int = 10
     generation_max_output_tokens: int = 4000
+    # Tool-using estimation agent (hand-written loop over the Responses API).
+    agent_model: str = "gpt-5"
+    agent_reasoning_effort: str = "medium"
+    # Maximum model turns before the agent run is aborted.
+    agent_max_iterations: int = 10
+    agent_max_output_tokens: int = 16000
     app_env: str = "development"
     log_level: str = "DEBUG"
 

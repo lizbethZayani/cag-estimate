@@ -24,6 +24,7 @@ from cag_estimate.schemas.estimation import (
 from cag_estimate.schemas.session import ProjectMetadata
 
 RAG_ESTIMATION_PROMPT_VERSION = "v1"
+AGENT_PROMPT_VERSION = "v1"
 
 OutputFormat = Literal["json", "markdown"]
 _OUTPUT_FORMATS = get_args(OutputFormat)
@@ -132,6 +133,15 @@ def render_rag_estimation_prompt(
         _render("rag_estimation", "system", version, context),
         _render("rag_estimation", "user", version, context),
     )
+
+
+def render_agent_prompt(version: str = AGENT_PROMPT_VERSION) -> str:
+    """Render the system prompt (``instructions``) of the tool-calling estimation agent.
+
+    Raises:
+        ValueError: If the version is unknown.
+    """
+    return _render("agent_estimation", "system", version, {})
 
 
 def render_system_prompt(

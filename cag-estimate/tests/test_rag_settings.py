@@ -20,6 +20,15 @@ def test_generation_defaults() -> None:
     assert settings.generation_max_output_tokens == 4000
 
 
+def test_agent_defaults() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.agent_model == "gpt-5"
+    assert settings.agent_reasoning_effort == "medium"
+    assert settings.agent_max_iterations == 10
+    assert settings.agent_max_output_tokens == 16000
+
+
 def test_generation_settings_are_read_from_environment(monkeypatch) -> None:
     monkeypatch.setenv("GENERATION_MODEL", "gpt-4o")
     monkeypatch.setenv("RAG_TOP_K", "4")
