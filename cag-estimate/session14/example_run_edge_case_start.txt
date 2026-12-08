@@ -1,0 +1,46 @@
+estimation_id: a15560c0663b4fdea020583ee77b8cdb
+status: awaiting_human_review
+
+ROUTING
+step 0 -> requirements_extractor (No requirements extracted yet; start with requirements_extractor to derive components and requirements.)
+step 1 -> budget_searcher (Budget search is next since requirements are available but budgets have not yet been found.)
+step 2 -> estimate_generator (Estimates not yet generated; prerequisites satisfied (requirements and budgets exist); proceed to draft the estimate for 6 components.)
+step 3 -> coherence_validator (Validation step is pending; estimation exists and prerequisites are satisfied, so coherence_validator should validate and score confidence.)
+step 4 -> human_review_gate (Prerequisite steps completed (requirements, budgets, estimates, validation); proceed to human review gate to finalize/close the run.)
+
+REQUIREMENTS
+- Build a telemetry collection and distribution platform with the distribution channel secured by quantum key distribution (QKD).
+- Provide an interface to send antenna traffic reports to Customs via an FTP channel using a fixed-length file format with a proprietary, undocumented specification (based on a 1994 PDF) and a retiring contact.
+- Create a dashboard that displays the status of the antennas, supports up to 400,000 events per second at peak, is SOC 2 certified, and supports six languages.
+- Implement a login screen with biometric authentication using iris readers, with a custom biometric driver to be developed by the client, and keys stored in a FIPS 140-2 Level 3 HSM.
+- Provide user management and roles, and generate a monthly report.
+- Ensure the system is scalable to accommodate growth of consortium members and their requirements.
+
+COMPONENTS
+- Telemetry platform with QKD [backend]
+- Antenna traffic reporting interface to Customs [integration]
+- Antenna status dashboard [frontend]
+- Biometric login with iris and HSM [infrastructure]
+- User management and monthly reporting [backend]
+- Scalability architecture for consortium growth [infrastructure]
+
+CONFIDENCE
+0.75
+
+HUMAN REVIEW (waiting for a decision)
+reasons: weak_precedent
+confidence: 0.75
+draft estimate:
+- Telemetry platform with QKD [backend]: 184h (BUD-2024-013, BUD-2024-001, BUD-2024-009, BUD-2024-002) - References BUD-2024-013, BUD-2024-001, BUD-2024-009, and BUD-2024-002 were used.
+- Antenna traffic reporting interface to Customs [integration]: 149.5h (BUD-2024-013, BUD-2024-014, BUD-2024-002, BUD-2024-009) - References BUD-2024-013, BUD-2024-014, BUD-2024-002, and BUD-2024-009 were used.
+- Antenna status dashboard [frontend]: 149.5h (BUD-2024-010, BUD-2024-003, BUD-2024-013, BUD-2024-001) - References BUD-2024-010, BUD-2024-003, BUD-2024-013, and BUD-2024-001 were used.
+- Biometric login with iris and HSM [infrastructure]: 161h (BUD-2024-001, BUD-2024-003) - References BUD-2024-001 and BUD-2024-003 were used.
+- User management and monthly reporting [backend]: 138h (BUD-2024-002, BUD-2024-014, BUD-2024-001, BUD-2024-008) - References BUD-2024-002, BUD-2024-014, BUD-2024-001, and BUD-2024-008 were used.
+- Scalability architecture for consortium growth [infrastructure]: 230h (BUD-2024-015, BUD-2024-014, BUD-2024-003) - References BUD-2024-015, BUD-2024-014, and BUD-2024-003 were used.
+TOTAL: 1012h (confidence high)
+
+AGENT LOG
+- requirements_extractor: 6 requirements, 6 components
+- budget_searcher: 30 matches
+- estimate_generator: 6 lines
+- coherence_validator: 0 issues, confidence 0.75
