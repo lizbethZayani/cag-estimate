@@ -4,6 +4,7 @@ Each node is an async method returning only a partial state update; it never mut
 state it receives. Retrieval and LLM failures never log transcripts, queries or contents.
 """
 
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -23,6 +24,9 @@ from cag_estimate.prompts.loader import (
 log = structlog.get_logger()
 
 HOURS_TOLERANCE = 0.1
+MISSING_PREFIX = "component missing from the estimate"
+UNKNOWN_PREFIX = "unknown component in the estimate"
+_CATEGORY_SUFFIX = re.compile(r"^(?P<name>.*\S)\s*\((?P<category>[^()]+)\)$")
 STATUS_VALIDATED = "validated"
 STATUS_NEEDS_REVIEW = "needs_review"
 
@@ -68,7 +72,9 @@ class EstimationNodes:
             estimate = state.get("estimate")
             matches = state.get("budget_matches", [])
             reference = reference_lines(state["components"], matches)
-            consolidated, new_errors = consolidate(estimate, reference, matches)
+            consolidated, new_errors = consolidate(
+                estimate, reference, matches, state["components"]
+            )
             all_errors = [*state.get("errors", []), *new_errors]
             return {
                 "estimate": consolidated,
@@ -131,12 +137,17 @@ def reference_args(components: list[Component], matches: list[BudgetMatch]) -> d
 
 
 def consolidate(
-    estimate: dict | None, reference: list[dict[str, Any]], matches: list[BudgetMatch]
+    estimate: dict | None,
+    reference: list[dict[str, Any]],
+    matches: list[BudgetMatch],
+    components: list[Component],
 ) -> tuple[dict | None, list[str]]:
     lines = (estimate or {}).get("lines") or []
     if not lines:
         return estimate, ["the estimate has no lines"]
     by_name = {line["name"]: line for line in reference}
+    categories = {component["name"]: component["category"] for component in components}
+    lines = [_canonical_line(line, categories) for line in lines]
     allowed_ids = _allowed_ids(matches)
     errors = _coverage_errors(lines, by_name)
     kept: list[dict[str, Any]] = []
@@ -150,6 +161,17 @@ def consolidate(
     return {**estimate, "lines": kept, "total_hours": total}, errors
 
 
+def _canonical_line(line: dict[str, Any], categories: dict[str, str]) -> dict[str, Any]:
+    """Drop a trailing ``(<category>)`` the model appended to the component name."""
+    found = _CATEGORY_SUFFIX.match(line["component"])
+    if found is None or found["name"] not in categories:
+        return line
+    known = {str(line.get("category", "")).lower(), categories[found["name"]].lower()}
+    if found["category"].strip().lower() not in known:
+        return line
+    return {**line, "component": found["name"]}
+
+
 def _allowed_ids(matches: list[BudgetMatch]) -> dict[str, list[str]]:
     allowed: dict[str, list[str]] = {}
     for match in matches:
@@ -159,10 +181,8 @@ def _allowed_ids(matches: list[BudgetMatch]) -> dict[str, list[str]]:
 
 def _coverage_errors(lines: list[dict[str, Any]], by_name: dict[str, dict[str, Any]]) -> list[str]:
     estimated = {line["component"] for line in lines}
-    errors = [
-        f"component missing from the estimate: {name}" for name in by_name if name not in estimated
-    ]
-    errors += [f"unknown component in the estimate: {name}" for name in estimated - by_name.keys()]
+    errors = [f"{MISSING_PREFIX}: {name}" for name in by_name if name not in estimated]
+    errors += [f"{UNKNOWN_PREFIX}: {name}" for name in estimated - by_name.keys()]
     errors += [
         f"no reference budget for component: {name}"
         for name, line in by_name.items()

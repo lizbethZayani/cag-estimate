@@ -123,3 +123,27 @@ def test_inputs_are_not_mutated() -> None:
     snapshot = copy.deepcopy(args)
     validate_estimate(args)
     assert args == snapshot
+
+
+def test_coverage_issues_cost_two_tenths_each() -> None:
+    args = _args()
+    args["estimate"]["lines"][0]["component"] = "Ghost"
+    result = validate_estimate(args)
+    # missing Cart + unknown Ghost = 2 coverage issues; Auth line still kept
+    assert result["confidence"] == 0.6
+
+
+def test_estimate_without_kept_lines_has_zero_confidence() -> None:
+    args = _args()
+    for line in args["estimate"]["lines"]:
+        line["component"] = f"{line['component']} (legacy)"
+    result = validate_estimate(args)
+    assert result["estimate"]["lines"] == []
+    assert result["confidence"] == 0.0
+
+
+def test_suffixed_names_do_not_count_as_coverage_issues() -> None:
+    args = _args()
+    for line in args["estimate"]["lines"]:
+        line["component"] = f"{line['component']} (backend)"
+    assert validate_estimate(args)["confidence"] == 1.0
