@@ -12,6 +12,7 @@ from cag_estimate.multiagent.build import (
 )
 from cag_estimate.multiagent.gate import review_reasons
 from cag_estimate.multiagent.schemas import HoursAdjustment, HumanDecision
+from cag_estimate.multiagent.tools import validate_estimate
 from tests.graph_fakes import TRANSCRIPT
 from tests.multiagent_fakes import ALWAYS_REVIEW, ORDER, graph_for
 
@@ -43,6 +44,38 @@ def test_each_signal_maps_to_a_stable_reason_code() -> None:
     ]
     signals = {"no_precedent": True}
     assert review_reasons({**CALM, "validation": {"signals": signals}}, 0.6) == ["no_precedent"]
+
+
+def test_weak_precedent_is_a_reason_only_when_components_are_listed() -> None:
+    weak = {**CALM, "validation": {"signals": {"weak_precedent": ["Cart"]}}}
+    assert review_reasons(weak, 0.6) == ["weak_precedent"]
+    empty = {**CALM, "validation": {"signals": {"weak_precedent": []}}}
+    assert review_reasons(empty, 0.6) == []
+
+
+def test_two_weak_components_make_the_gate_pause_with_both_reasons() -> None:
+    components = [{"name": "Cart", "category": "backend"}, {"name": "Auth", "category": "backend"}]
+    matches = [
+        {"component": c, "reference_budget_id": f"B{i}{c}", "hours": 100.0, "distance": 0.7}
+        for c in ("Cart", "Auth")
+        for i in (1, 2)
+    ]
+    lines = [
+        {
+            "component": c,
+            "category": "backend",
+            "estimated_hours": 115.0,
+            "reference_budget_ids": [],
+        }
+        for c in ("Cart", "Auth")
+    ]
+    estimate = {"lines": lines, "total_hours": 230.0}
+    result = validate_estimate(
+        {"estimate": estimate, "components": components, "budget_matches": matches}
+    )
+    state = {"validation": result, "confidence": result["confidence"]}
+    assert result["confidence"] == 0.5
+    assert review_reasons(state, 0.6) == ["low_confidence", "weak_precedent"]
 
 
 def test_reasons_combine_in_a_fixed_order() -> None:

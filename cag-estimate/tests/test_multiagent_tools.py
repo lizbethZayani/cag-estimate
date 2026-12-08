@@ -11,12 +11,14 @@ COMPONENTS = [
 ]
 
 
-def _match(component: str, budget_id: str, hours: float) -> dict[str, Any]:
+def _match(
+    component: str, budget_id: str, hours: float, distance: float | None = 0.1
+) -> dict[str, Any]:
     return {
         "component": component,
         "reference_budget_id": budget_id,
         "hours": hours,
-        "distance": 0.1,
+        "distance": distance,
     }
 
 
@@ -55,7 +57,11 @@ def test_consistent_estimate_has_full_confidence_and_no_flags() -> None:
     result = validate_estimate(_args())
     assert result["issues"] == []
     assert result["confidence"] == 1.0
-    assert result["signals"] == {"outside_historical_range": False, "no_precedent": False}
+    assert result["signals"] == {
+        "outside_historical_range": False,
+        "no_precedent": False,
+        "weak_precedent": [],
+    }
     assert result["estimate"]["total_hours"] == 218.5
 
 
@@ -147,3 +153,51 @@ def test_suffixed_names_do_not_count_as_coverage_issues() -> None:
     for line in args["estimate"]["lines"]:
         line["component"] = f"{line['component']} (backend)"
     assert validate_estimate(args)["confidence"] == 1.0
+
+
+def _distant(cart: float | None, auth: float | None) -> list[dict[str, Any]]:
+    """Same hours as the default matches; the best distance of each component is given."""
+    return [
+        _match("Cart", "B1", 100.0, cart),
+        _match("Cart", "B2", 120.0, 0.9 if cart is not None else None),
+        _match("Auth", "B3", 80.0, auth),
+        _match("Auth", "B4", 80.0, 0.9 if auth is not None else None),
+    ]
+
+
+def test_a_weak_best_match_lowers_confidence_and_is_signalled() -> None:
+    result = validate_estimate(_args(matches=_distant(0.70, 0.60)))
+    assert result["confidence"] == 0.75
+    assert result["signals"]["weak_precedent"] == ["Cart"]
+    assert result["issues"] == []
+
+
+def test_a_best_match_within_the_threshold_is_not_weak() -> None:
+    result = validate_estimate(_args(matches=_distant(0.65, 0.60)))
+    assert result["confidence"] == 1.0
+    assert result["signals"]["weak_precedent"] == []
+
+
+def test_two_weak_components_halve_a_perfect_estimate() -> None:
+    result = validate_estimate(_args(matches=_distant(0.70, 0.62 + 0.1)))
+    assert result["confidence"] == 0.5
+    assert result["signals"]["weak_precedent"] == ["Auth", "Cart"]
+
+
+def test_missing_distances_are_not_weak() -> None:
+    result = validate_estimate(_args(matches=_distant(None, None)))
+    assert result["confidence"] == 1.0
+    assert result["signals"]["weak_precedent"] == []
+
+
+def test_the_best_distance_decides_not_the_worst() -> None:
+    matches = [_match("Cart", "B1", 100.0, 0.5), _match("Cart", "B2", 120.0, 0.9)]
+    matches += [_match("Auth", "B3", 80.0), _match("Auth", "B4", 80.0)]
+    assert validate_estimate(_args(matches=matches))["signals"]["weak_precedent"] == []
+
+
+def test_an_unbudgeted_component_is_not_also_weak() -> None:
+    matches = [_match("Cart", "B1", 100.0), _match("Cart", "B2", 120.0)]
+    result = validate_estimate(_args(auth_hours=0.0, matches=matches))
+    assert result["confidence"] == 0.7
+    assert result["signals"]["weak_precedent"] == []

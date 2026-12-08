@@ -901,7 +901,7 @@ The supervisor asks the LLM (structured output) which agent runs next and routes
 | `estimate_generator` | `calculate_estimate` (plus the LLM) |
 | `coherence_validator` | `validate_estimate` (computes the confidence and the review signals) |
 
-**Pause triggers.** `human_review_gate` calls `interrupt()` when the confidence is below `HUMAN_REVIEW_CONFIDENCE_THRESHOLD` (default `0.6`; reason `low_confidence`), when the estimate is outside the historical range (`outside_historical_range`) or when a component has no precedent (`no_precedent`). The run stops, the checkpoint is stored in Postgres (thread id = `estimation_id`) and survives a process restart.
+**Pause triggers.** `human_review_gate` calls `interrupt()` when the confidence is below `HUMAN_REVIEW_CONFIDENCE_THRESHOLD` (default `0.6`; reason `low_confidence`), when the estimate is outside the historical range (`outside_historical_range`) when a component has no precedent (`no_precedent`) or when a component's best retrieval distance is above `0.65` (`weak_precedent`: the matches exist but are probably irrelevant, and each such component costs 0.25 of confidence; the threshold is a heuristic from 13 observations, not a calibrated probability). The run stops, the checkpoint is stored in Postgres (thread id = `estimation_id`) and survives a process restart.
 
 **Endpoints.**
 

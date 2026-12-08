@@ -14,7 +14,7 @@ from cag_estimate.multiagent.state import MultiAgentState
 
 FinalizeTarget = Literal["finalize"]
 FINALIZE_NODE = get_args(FinalizeTarget)[0]
-SIGNAL_REASONS = ("outside_historical_range", "no_precedent")
+SIGNAL_REASONS = ("outside_historical_range", "no_precedent", "weak_precedent")
 LOW_CONFIDENCE = "low_confidence"
 UNKNOWN_COMPONENT = "adjustment for unknown component: "
 
