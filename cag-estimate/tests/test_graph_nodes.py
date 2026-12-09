@@ -253,6 +253,44 @@ async def test_validate_overwrites_drifted_hours_and_flags_review() -> None:
     assert "Cart" in update["errors"][0]
 
 
+async def test_validate_accepts_a_component_name_suffixed_with_its_category() -> None:
+    state = _state()
+    state["estimate"] = _estimate_dict(
+        _line("Cart (backend)", 126.5, ["B1", "B2"]), _line("Auth (Backend)", 92.0, ["B3"])
+    )
+
+    update = await _nodes().validate_and_consolidate(state)
+
+    assert update["errors"] == []
+    assert update["status"] == "validated"
+    assert [line["component"] for line in update["estimate"]["lines"]] == ["Cart", "Auth"]
+    assert update["estimate"]["total_hours"] == 218.5
+
+
+async def test_validate_accepts_a_suffix_matching_the_component_category_only() -> None:
+    state = _state()
+    state["components"][0]["category"] = "integration"
+    state["estimate"] = _estimate_dict(
+        _line("Cart (integration)", 126.5, ["B1", "B2"]), _line("Auth", 92.0, ["B3"])
+    )
+
+    update = await _nodes().validate_and_consolidate(state)
+
+    assert update["errors"] == []
+
+
+async def test_validate_keeps_a_parenthetical_that_is_not_the_category_unknown() -> None:
+    state = _state()
+    state["estimate"] = _estimate_dict(
+        _line("Cart (legacy)", 126.5, ["B1", "B2"]), _line("Auth", 92.0, ["B3"])
+    )
+
+    update = await _nodes().validate_and_consolidate(state)
+
+    assert "unknown component in the estimate: Cart (legacy)" in update["errors"]
+    assert "component missing from the estimate: Cart" in update["errors"]
+
+
 async def test_validate_recomputes_a_wrong_total_without_flagging_review() -> None:
     state = _state()
     state["estimate"] = {**state["estimate"], "total_hours": 999.0}

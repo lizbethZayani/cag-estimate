@@ -40,6 +40,22 @@ def test_graph_defaults(monkeypatch) -> None:
     assert settings.logfire_token is None
 
 
+def test_multiagent_max_steps_default_and_override(monkeypatch) -> None:
+    monkeypatch.delenv("MULTIAGENT_MAX_STEPS", raising=False)
+    assert Settings(_env_file=None).multiagent_max_steps == 8
+
+    monkeypatch.setenv("MULTIAGENT_MAX_STEPS", "5")
+    assert Settings(_env_file=None).multiagent_max_steps == 5
+
+
+def test_human_review_threshold_default_and_override(monkeypatch) -> None:
+    monkeypatch.delenv("HUMAN_REVIEW_CONFIDENCE_THRESHOLD", raising=False)
+    assert Settings(_env_file=None).human_review_confidence_threshold == 0.6
+
+    monkeypatch.setenv("HUMAN_REVIEW_CONFIDENCE_THRESHOLD", "0.8")
+    assert Settings(_env_file=None).human_review_confidence_threshold == 0.8
+
+
 def test_generation_settings_are_read_from_environment(monkeypatch) -> None:
     monkeypatch.setenv("GENERATION_MODEL", "gpt-4o")
     monkeypatch.setenv("RAG_TOP_K", "4")

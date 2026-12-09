@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     # LangGraph estimation flow: OpenAI model for the node calls and their output budget.
     graph_model: str = "gpt-4o-mini"
     graph_max_output_tokens: int = 4000
+    # Multi-agent graph: estimates below this confidence pause for a human decision.
+    human_review_confidence_threshold: float = 0.6
+    multiagent_max_steps: int = 8
     # Logfire write token; None disables the export (spans become no-ops).
     logfire_token: str | None = None
     app_env: str = "development"
